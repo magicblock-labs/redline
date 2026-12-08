@@ -17,6 +17,7 @@ name = "redline"
 
 [dependencies]
 solana-program = "2.2"
+action-instruction = { package = "solana-instruction", version = "3" }
 pubkey = { workspace = true }
 serde = { workspace = true }
 bincode = { workspace = true }

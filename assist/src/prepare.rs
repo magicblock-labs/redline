@@ -7,9 +7,7 @@ use decoder_types::UiAccountEncoding;
 use dlp::{args::DelegateArgs, instruction_builder::delegate};
 use instruction::{AccountMeta, Instruction as SolanaInstruction};
 use keypair::Keypair;
-use program::{
-    instruction::Instruction, DelegateAccountMetas, DelegateAccounts, DELEGATION_PROGRAM_ID,
-};
+use program::{delegate_account_metas, instruction::Instruction, DELEGATION_PROGRAM_ID};
 use pubkey::Pubkey;
 use rpc::nonblocking::rpc_client::RpcClient;
 use rpc_types::config::RpcAccountInfoConfig;
@@ -20,12 +18,12 @@ use transaction::Transaction;
 const BENCH_FUNDING: u64 = 200_000_000; // 0.2 SOL
 
 /// Prepares the benchmark environment.
-pub async fn prepare(path: PathBuf) -> BenchResult<()> {
+pub async fn prepare(path: PathBuf, activation_counter: bool) -> BenchResult<()> {
     tracing::info!("using config file at {path:?} to prepare the benchmark");
     let config = Config::from_path(path)?;
     Preparator::generate_keypairs(&config)?;
 
-    let preparator = Preparator::new(&config).await?;
+    let preparator = Preparator::new(&config, activation_counter)?;
     if !config.gasless {
         preparator.fund_accounts().await?;
     }
@@ -38,10 +36,11 @@ struct Preparator {
     vault: Keypair,
     client: Rc<RpcClient>,
     keypairs: Vec<Keypair>,
+    activation_counter: bool,
 }
 
 impl Preparator {
-    async fn new(config: &Config) -> BenchResult<Rc<Self>> {
+    fn new(config: &Config, activation_counter: bool) -> BenchResult<Rc<Self>> {
         let vault = crate::common::load_vault(config)?;
         let keypairs = crate::common::load_payers(config)?;
         let client = crate::common::create_chain_client(config);
@@ -51,6 +50,7 @@ impl Preparator {
             vault,
             client,
             keypairs,
+            activation_counter,
         }
         .into())
     }
@@ -237,12 +237,14 @@ impl Preparator {
     }
 
     fn build_delegate_ix(&self, payer: Pubkey, pda: &Pda) -> SolanaInstruction {
-        let ix = Instruction::Delegate {
-            seed: pda.seed,
-            authority: self.config.authority,
+        let seed = pda.seed;
+        let authority = self.config.authority;
+        let ix = if self.activation_counter {
+            Instruction::DelegateWithActions { seed, authority }
+        } else {
+            Instruction::Delegate { seed, authority }
         };
-        let accounts = DelegateAccounts::new(pda.pubkey, program::id());
-        let mut metas = DelegateAccountMetas::from(accounts).into_vec(payer);
+        let mut metas = delegate_account_metas(payer, pda.pubkey);
         metas.push(AccountMeta::new_readonly(pda.payer.pubkey(), false));
         SolanaInstruction::new_with_bincode(program::id(), &ix, metas)
     }

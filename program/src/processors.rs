@@ -18,10 +18,12 @@
 //! 1. The transaction is signed by the owner
 //! 2. The signer's pubkey matches the stored owner pubkey
 
+use crate::instruction::Instruction;
 use borsh::BorshDeserialize;
 use pubkey::Pubkey;
 use sdk::{
-    cpi::{undelegate_account, DelegateAccounts, DelegateConfig, UndelegateAccounts},
+    cpi::{delegate_account_with_actions, undelegate_account, DelegateAccounts, DelegateConfig},
+    dlp_api::dlp::compact::ClearText,
     utils::create_pda,
 };
 use sha2::{Digest, Sha256};
@@ -127,24 +129,82 @@ pub fn init_account(
 ///
 /// Delegates a PDA to the Ephemeral Rollup (ER) program.
 /// Only the account owner can delegate.
-pub fn delegate_account(accs: &[AccountInfo], seed: u16, authority: Pubkey) -> ProgramResult {
-    let owner = accs.first().ok_or(ProgramError::NotEnoughAccountKeys)?;
-
-    let accounts = DelegateAccounts::try_from(accs)?;
-
-    // Verify ownership before delegating
-    verify_account_owner(owner, accounts.pda)?;
+pub fn delegate_account(
+    accs: &[AccountInfo],
+    seed: u16,
+    authority: Pubkey,
+    activation_counter: bool,
+) -> ProgramResult {
+    let [payer, pda, owner_program, buffer, delegation_record, delegation_metadata, delegation_program, system_program, ..] =
+        accs
+    else {
+        return Err(ProgramError::NotEnoughAccountKeys);
+    };
+    if pda.lamports() == 0 {
+        return Err(ProgramError::UninitializedAccount);
+    }
+    verify_account_owner(payer, pda)?;
+    let accounts = DelegateAccounts {
+        payer,
+        pda,
+        owner_program,
+        buffer,
+        delegation_record,
+        delegation_metadata,
+        delegation_program,
+        system_program,
+    };
 
     let base = accs.last().ok_or(ProgramError::NotEnoughAccountKeys)?;
-    let seeds = crate::utils::pda_seed(accounts.pda.data_len() as u32, seed, authority);
+    let seeds = crate::utils::pda_seed(pda.data_len() as u32, seed, authority);
     let seeds = [base.key.as_ref(), &seeds];
-    let pda = *accounts.pda.key;
     let config = DelegateConfig {
         commit_frequency_ms: u32::MAX,
         validator: Some(authority),
     };
-    sdk::cpi::delegate_account(accounts, &seeds, config)?;
-    msg!("delegated PDA: {} to {}", pda, authority);
+    if activation_counter {
+        let data = bincode::serialize(&Instruction::IncrementActivationCounter)
+            .map_err(|_| ProgramError::InvalidInstructionData)?;
+        let action = action_instruction::Instruction {
+            program_id: crate::ID.to_bytes().into(),
+            accounts: vec![
+                action_instruction::AccountMeta::new_readonly(payer.key.to_bytes().into(), true),
+                action_instruction::AccountMeta::new(pda.key.to_bytes().into(), false),
+            ],
+            data,
+        };
+        delegate_account_with_actions(
+            accounts,
+            &seeds,
+            config,
+            vec![action].cleartext(),
+            &[payer],
+        )?;
+    } else {
+        sdk::cpi::delegate_account(accounts, &seeds, config)?;
+    }
+    msg!("delegated PDA: {} to {}", pda.key, authority);
+    Ok(())
+}
+
+/// Increments a marker whose value distinguishes one activation from a replay.
+pub fn increment_activation_counter(iter: &mut std::slice::Iter<AccountInfo>) -> ProgramResult {
+    let owner = next_account_info(iter)?;
+    let account = next_account_info(iter)?;
+    if account.owner != &crate::ID {
+        return Err(ProgramError::IncorrectProgramId);
+    }
+    verify_account_owner(owner, account)?;
+
+    let mut data = account.try_borrow_mut_data()?;
+    let counter = data
+        .get_mut(OWNER_PUBKEY_SIZE..)
+        .and_then(|data| data.first_chunk_mut::<8>())
+        .ok_or(ProgramError::InvalidAccountData)?;
+    let next = u64::from_le_bytes(*counter)
+        .checked_add(1)
+        .ok_or(ProgramError::ArithmeticOverflow)?;
+    *counter = next.to_le_bytes();
     Ok(())
 }
 
@@ -397,7 +457,11 @@ pub fn undelegate(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
         msg!("ERROR: failed to parse account seeds {:?}", err);
         ProgramError::InvalidArgument
     })?;
-    let accounts = UndelegateAccounts::try_from_accounts(accounts, &crate::ID)?;
+    let mut accounts = accounts.iter();
+    let delegated = next_account_info(&mut accounts)?;
+    let buffer = next_account_info(&mut accounts)?;
+    let payer = next_account_info(&mut accounts)?;
+    let system = next_account_info(&mut accounts)?;
 
-    undelegate_account(accounts, account_seeds)
+    undelegate_account(delegated, &crate::ID, buffer, payer, system, account_seeds)
 }

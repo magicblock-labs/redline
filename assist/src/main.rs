@@ -21,7 +21,10 @@ async fn main() -> BenchResult<()> {
     // Parse the command-line arguments and execute the corresponding command
     let cmd = AssistCommand::from_args();
     match cmd {
-        AssistCommand::Prepare { config } => prepare::prepare(config).await?,
+        AssistCommand::Prepare {
+            config,
+            activation_counter,
+        } => prepare::prepare(config, activation_counter).await?,
         AssistCommand::Report { results } => report::report(results)?,
         AssistCommand::Cleanup { all } => cleanup::cleanup(all),
         AssistCommand::Compare {

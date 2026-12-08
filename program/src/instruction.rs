@@ -58,4 +58,8 @@ pub enum Instruction {
     /// Closes an account and refunds the rent to the original payer.
     /// Only the original payer (stored in first 32 bytes) can close the account.
     CloseAccount,
+    /// Delegate and increment the PDA's activation counter on the ER.
+    DelegateWithActions { seed: u16, authority: Pubkey },
+    /// Increment the first eight data bytes after the stored owner.
+    IncrementActivationCounter,
 }

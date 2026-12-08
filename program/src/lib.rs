@@ -5,6 +5,7 @@ use solana_program::{
     account_info::AccountInfo,
     declare_id,
     entrypoint::{self, ProgramResult},
+    instruction::AccountMeta,
     msg,
     program_error::ProgramError,
     pubkey::Pubkey,
@@ -20,6 +21,20 @@ pub const DELEGATION_PROGRAM_ID: Pubkey = sdk::id();
 
 pub use sdk::delegate_args::DelegateAccountMetas;
 pub use sdk::delegate_args::DelegateAccounts;
+
+pub fn delegate_account_metas(payer: Pubkey, pda: Pubkey) -> Vec<AccountMeta> {
+    let accounts = DelegateAccountMetas::from(DelegateAccounts::new(pda, ID));
+    vec![
+        AccountMeta::new(payer, true),
+        accounts.delegated_account,
+        accounts.owner_program,
+        accounts.delegate_buffer,
+        accounts.delegation_record,
+        accounts.delegation_metadata,
+        accounts.delegation_program,
+        accounts.system_program,
+    ]
+}
 
 /// # Process Instruction
 ///
@@ -54,7 +69,13 @@ fn process_instruction(
             init_account(&mut iter, space, seed, bump, authority)?;
         }
         Instruction::Delegate { seed, authority } => {
-            delegate_account(accounts, seed, authority)?;
+            delegate_account(accounts, seed, authority, false)?;
+        }
+        Instruction::DelegateWithActions { seed, authority } => {
+            delegate_account(accounts, seed, authority, true)?;
+        }
+        Instruction::IncrementActivationCounter => {
+            increment_activation_counter(&mut iter)?;
         }
         Instruction::SimpleByteSet { id } => {
             simple_byte_set(&mut iter, id)?;

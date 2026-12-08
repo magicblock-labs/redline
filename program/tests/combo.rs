@@ -1,6 +1,5 @@
 use redline::utils::derive_pda;
 use redline::{instruction::Instruction, DELEGATION_PROGRAM_ID};
-use sdk::delegate_args::{DelegateAccountMetas, DelegateAccounts};
 use solana_program_test::*;
 #[allow(deprecated)]
 use solana_sdk::{
@@ -134,8 +133,7 @@ fn delegate_account_ix(payer: &Keypair, key: &Pubkey, seed: u16) -> SolanaInstru
         },
     );
 
-    let accounts = DelegateAccounts::new(*key, redline::ID);
-    instruction.accounts = DelegateAccountMetas::from(accounts).into_vec(payer.pubkey());
+    instruction.accounts = redline::delegate_account_metas(payer.pubkey(), *key);
 
     instruction
 }

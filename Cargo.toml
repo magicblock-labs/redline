@@ -43,4 +43,4 @@ features = ["bincode"]
 # version = "0.2.4"
 package = "ephemeral-rollups-sdk"
 git = "https://github.com/magicblock-labs/ephemeral-rollups-sdk.git"
-rev = "b7d76dfb6"
+rev = "86f9abf0d5baf89f105968f97cbbf9e56fd91936"

@@ -12,7 +12,12 @@ pub enum AssistCommand {
     ///
     /// Prepares the environment for a benchmark run by creating and funding the necessary
     /// accounts, and ensuring that all PDAs are properly delegated.
-    Prepare { config: PathBuf },
+    Prepare {
+        config: PathBuf,
+        /// Attach a counter increment to each PDA delegation.
+        #[structopt(long)]
+        activation_counter: bool,
+    },
     /// ## Report
     ///
     /// Generates a comprehensive report from a benchmark results file.
