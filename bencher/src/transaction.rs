@@ -104,7 +104,7 @@ pub struct ReadOnlyProvider(BaseProvider<true>);
 ///
 /// Generates transactions that commit the state to the base chain in the Ephemeral Rollup.
 pub struct CommitProvider {
-    base: BaseProvider<true>,
+    base: BaseProvider,
     fee_vault: Option<Pubkey>,
 }
 
